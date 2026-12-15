@@ -6,7 +6,7 @@
 
 ## Project overview
 
-This pet project solves a classical facility location problem. A real-world business problem from a recent intern inspired it, along with my love for data, optimization and visualization.
+This pet project solves a classical facility location problem. A real-world business problem from a recent internship inspired it, along with my love for data, optimization and visualization.
 
     Min-Max-Problem: How can we serve most customers with as few outlets as possible?
 

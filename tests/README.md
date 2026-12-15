@@ -105,9 +105,9 @@ The 85 tests fall into 18 test classes and 2 parametrized functions:
 | `TestVisualizerInputValidation` | 4 | Map receives the exported data |
 | `TestDataFlowIntegrityChain` | 5 | Solver → export → map |
 
-## 3 critical tests
+## 2 critical tests
 
-These three tests must pass.
+These two tests must pass.
 
 ### 1. Fix #3 validation
 ```bash
@@ -120,12 +120,6 @@ python -m pytest tests/test_suite.py::TestExportResults::test_fix3_customers_ser
 python -m pytest tests/test_suite.py::TestE2EIntegrity::test_e2e_4900_equals_4900 -v
 ```
 **Must pass:** no data loss through the pipeline
-
-### 3. Reachability
-```bash
-python -m pytest tests/test_suite.py::TestOptimizerCoverage::test_coverage_calculation_all_customers_reachable -v
-```
-**Must pass:** all customers have reachable locations
 
 ## Common commands
 

@@ -766,13 +766,13 @@ class TestDataTypes:
     
     def test_cities_dtypes(self, sample_cities_df):
         """Validate cities DataFrame has correct dtypes."""
-        assert sample_cities_df['city_name'].dtype == object  # string
-        assert sample_cities_df['plz'].dtype == object  # string (PLZ)
+        assert pd.api.types.is_string_dtype(sample_cities_df['city_name'])  # string
+        assert pd.api.types.is_string_dtype(sample_cities_df['plz'])  # string (PLZ)
         assert sample_cities_df['population_total'].dtype in [int, np.integer, float]
     
     def test_customers_dtypes(self, sample_customers_df):
         """Validate customers DataFrame has correct dtypes."""
-        assert sample_customers_df['plz5'].dtype == object  # string
+        assert pd.api.types.is_string_dtype(sample_customers_df['plz5'])  # string
         assert sample_customers_df['customer_count'].dtype in [int, np.integer, float]
     
     def test_numeric_columns_formatted(self):

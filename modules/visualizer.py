@@ -159,13 +159,13 @@ def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.Data
             logger.debug(f"  Sample missing PLZs: {sorted(list(missing_plzs))[:10]}")
         
         # Create color scale
-        # if matched_plzs:
-        #     displayed_values = [customer_map[plz] for plz in matched_plzs]
-        #     min_val = min(displayed_values)
-        #     max_val = max(displayed_values)
-        # else:
-        #     min_val = 0
-        #     max_val = 1
+        if matched_plzs:
+            displayed_values = [customer_map[plz] for plz in matched_plzs]
+            min_val = min(displayed_values)
+            max_val = max(displayed_values)
+        else:
+            min_val = 0
+            max_val = 1
         colormap = cm.linear.viridis.scale(0, 50)
         
         def get_color(feature):
