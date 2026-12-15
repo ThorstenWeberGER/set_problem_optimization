@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set Coverage Optimizer hero banner</title>
+<!--
+  Source for docs/hero-banner.png. Regenerate with:
+      python docs/render_banner.py
+  (renders this file at 1200x420 CSS px, 2x scale -> 2400x840 PNG)
+
+  Message: where to open stores. A binary linear program picks the fewest
+  locations that still serve 90% of the simulated customers. The right side
+  is the project's real output map (collaterals/visualization.png, the
+  Moderate constraint set), not a mock-up.
+
+  Colours come from the map itself: violet = the customer density scale,
+  teal and yellow-green = the upper end of that scale, blue = the store pins.
+-->
+<style>
+  :root {
+    --ink: #e6e9ef;
+    --ink-soft: #a3acbb;
+    --line: #2a2838;
+    --violet: #7c5cc4;
+    --violet-bright: #a78bfa;
+    --teal: #2dd4bf;
+    --lime: #d9f99d;
+    --white: #f5f4fa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 420px; }
+  body {
+    font-family: "Inter", "Segoe UI", sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(640px 420px at 80% 44%, rgba(124,92,196,.30) 0%, rgba(124,92,196,0) 66%),
+      radial-gradient(460px 300px at 100% 100%, rgba(45,212,191,.16) 0%, rgba(45,212,191,0) 70%),
+      radial-gradient(520px 360px at 4% 8%, rgba(217,249,157,.05) 0%, rgba(217,249,157,0) 70%),
+      linear-gradient(135deg, #08070d 0%, #0c0b12 55%, #110f1c 100%);
+  }
+  .banner {
+    width: 1200px; height: 420px; position: relative; overflow: hidden;
+    display: grid; grid-template-columns: 560px 1fr; align-items: center;
+    padding-left: 60px;
+  }
+  /* faint hex tiles, like the coverage areas on the map */
+  .banner::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='42' height='48'%3E%3Cpath d='M21 0l21 12v24L21 48 0 36V12z' fill='none' stroke='%23e6e9ef' stroke-opacity='.07'/%3E%3C/svg%3E");
+    background-size: 42px 48px;
+    mask-image: linear-gradient(100deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,0) 48%);
+    -webkit-mask-image: linear-gradient(100deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,0) 48%);
+  }
+  .copy { position: relative; z-index: 2; max-width: 520px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 9px;
+    font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--teal);
+    background: rgba(45,212,191,.10);
+    border: 1px solid rgba(45,212,191,.40);
+    border-radius: 999px; padding: 7px 15px 7px 11px; margin-bottom: 18px;
+  }
+  .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 9px var(--teal); }
+  h1 {
+    font-size: 58px; line-height: 1; font-weight: 800; letter-spacing: -1.8px; color: var(--white);
+  }
+  h1 span { color: var(--violet-bright); }
+  .tagline { margin-top: 14px; font-size: 25px; line-height: 1.25; font-weight: 500; color: var(--ink); letter-spacing: -.2px; }
+  .tagline em { font-style: normal; color: var(--lime); }
+  .sub { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--ink-soft); max-width: 490px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 20px; }
+  .chip {
+    font-family: "JetBrains Mono", Consolas, monospace; font-size: 12.5px; color: var(--ink);
+    border: 1px solid var(--line); background: rgba(20,18,30,.88);
+    border-radius: 6px; padding: 5px 9px;
+  }
+  .chip b { color: var(--teal); font-weight: 600; }
+
+  .stage { position: relative; height: 420px; perspective: 1500px; z-index: 1; }
+  .page {
+    position: absolute; left: 64px; top: 40px; width: 520px; height: 372px;
+    transform: rotateY(-17deg) rotateX(5deg) rotateZ(-1deg);
+    transform-origin: 0% 50%;
+    border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,.12);
+    box-shadow: 0 40px 90px rgba(0,0,0,.7), 0 0 70px rgba(124,92,196,.35);
+    mask-image: linear-gradient(180deg, #000 70%, rgba(0,0,0,0) 100%);
+    -webkit-mask-image: linear-gradient(180deg, #000 70%, rgba(0,0,0,0) 100%);
+  }
+  .page img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+  <div class="banner">
+    <div class="copy">
+      <div class="eyebrow"><span class="dot"></span>Store location with linear programming</div>
+      <h1>Set Coverage <span>Optimizer</span></h1>
+      <p class="tagline">Where to open a store: the <em>fewest locations</em> that serve 90% of customers.</p>
+      <p class="sub">Simulates customers across German postal codes, solves a binary LP with PuLP and writes each scenario as an interactive Folium map and a CSV of locations.</p>
+      <div class="chips">
+        <span class="chip"><b>90,000</b> customers</span>
+        <span class="chip"><b>3</b> constraint sets</span>
+        <span class="chip"><b>9</b> validation checks</span>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="page"><img src="../collaterals/visualization.png" alt=""></div>
+    </div>
+  </div>
+</body>
+</html>
