@@ -46,7 +46,7 @@ The project runs on:
 * pgeocode (PLZ geocoding)
 * Logging + custom validation framework
 
-**Note:** a 1-hour runtime is normal. PuLP takes its time.
+**Runtime:** almost all of a run is the PuLP solver. In a test run (December 2026, 4-core cloud machine), all three constraint sets took 16 minutes: Conservative 14.5, Moderate 1.5, Aggressive a quarter of a minute. Solver time depends on the generated customers, so it varies between runs: in a second run, Aggressive alone took 8 minutes. Everything else takes under a minute.
 
 ## Quick start
 
