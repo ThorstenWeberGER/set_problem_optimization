@@ -28,8 +28,8 @@ GitHub Actions runs the suite on every pull request and push to `main`, on Pytho
 | `test_data_loader.py` | 18 | PLZ become 5-digit strings, German number formats convert, exactly 200 cities are flagged top 200, geocoding drops unknown PLZ and leaves the caller's data unchanged |
 | `test_customer_generator.py` | 6 | Generated customers hit the configured total, land on valid PLZ near their city (never scattered across Germany), and duplicate PLZ are merged |
 | `test_optimizer.py` | 16 | Coverage matches a slow reference implementation, the decay curve, the solver picks the cheapest sufficient locations, each customer is counted once at the closest opened location, the CSV export |
-| `test_validator.py` | 15 | Missing files, columns, rows and constraint keys stop the run; costs that bonuses wipe out and out-of-range config values are rejected |
-| `test_visualizer.py` | 7 | PLZ fills and color legend share one scale, one marker per opened location, legend totals, escaped city names, base map without API key |
+| `test_validator.py` | 17 | Missing files, columns, rows and constraint keys stop the run; costs that bonuses wipe out and out-of-range config values are rejected |
+| `test_visualizer.py` | 14 | PLZ shading switch (off, citizens, customers): only the configured one shows on opening, each colors by its own value and scale and has its own legend; one marker per opened location, legend totals, escaped city names, base map without API key and outside the switch |
 | `test_main.py` | 13 | Constraint set input parsing, logging honours `config.LOGGING` |
 | `test_pipeline.py` | 1 | End to end on small data: CSV, map popups and map legend report the same covered customers, and that number is every customer within reach of an opened location |
 

@@ -61,6 +61,8 @@ def test_check_config_passes_with_shipped_config():
 
 
 @pytest.mark.parametrize("section, key, value, message", [
+    ('MAP', 'plz_shading', 'rainbow', 'plz_shading'),
+    ('MAP', 'citizens_scale_max', 0, 'citizens_scale_max'),
     ('OPTIMIZATION', 'service_level', 1.5, 'service_level'),
     ('OPTIMIZATION', 'min_weight_at_max', -0.1, 'min_weight_at_max'),
     ('CUSTOMER_GENERATION', 'total_customers', 0, 'total_customers'),

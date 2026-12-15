@@ -94,7 +94,11 @@ MAP = {
     'zoom_start': 6,
     # Base map. 'CartoDB Positron' (grey) now needs an API key from carto.com.
     'tiles': 'OpenStreetMap',
-    'color_scale_max': 50,  # Customers per PLZ at which the color scale tops out
+    # PLZ shading shown when the map opens: 'off', 'citizens' or 'customers'.
+    # The map has radio buttons to switch between all three.
+    'plz_shading': 'customers',
+    'customers_scale_max': 50,     # Customers per PLZ at which colors top out
+    'citizens_scale_max': 25000,   # Citizens per PLZ at which colors top out
 }
 
 # == VALIDATION THRESHOLDS ====================================================

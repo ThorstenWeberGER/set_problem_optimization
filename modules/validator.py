@@ -52,6 +52,12 @@ def check_config() -> None:
     if gen['total_customers'] <= 0:
         errors.append(f"total_customers must be positive, got {gen['total_customers']}")
 
+    if config.MAP['plz_shading'] not in ('off', 'citizens', 'customers'):
+        errors.append(f"MAP plz_shading must be 'off', 'citizens' or 'customers', got {config.MAP['plz_shading']!r}")
+    for key in ('customers_scale_max', 'citizens_scale_max'):
+        if not config.MAP[key] > 0:
+            errors.append(f"MAP {key} must be positive, got {config.MAP[key]}")
+
     share_sum = sum(gen['distribution'].values())
     if abs(share_sum - 1.0) > 1e-9:
         errors.append(f"customer distribution shares must sum to 1, got {share_sum}")

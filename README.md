@@ -101,6 +101,7 @@ Two more settings matter for day-to-day use:
 
 * `CUSTOMER_GENERATION['force_regenerate']`: `True` makes new customers every run, `False` reuses `results/customers.csv`.
 * `MAP['tiles']`: the base map. The default, OpenStreetMap, needs no key. The grey `CartoDB Positron` now needs an API key from Carto.
+* `MAP['plz_shading']`: which postal-code shading the map shows when it opens: `'off'`, `'citizens'` or `'customers'`. Radio buttons in the map switch between all three.
 
 The app checks all settings at startup and stops with a clear message if a value is out of range.
 
@@ -143,7 +144,7 @@ Each run delivers data files and an interactive HTML map:
 | Aspect | Object |
 | :-- | :-- |
 | Data | `customers.csv`<br>`optimized_locations_<scenario>.csv` |
-| Interactive HTML map | Customer density (PLZ)<br>Store locations<br>Catchment areas<br>KPI Legends |
+| Interactive HTML map | PLZ shading: off, citizens or customers (switch in the map)<br>Store locations<br>Catchment areas<br>KPI Legends |
 
 `<scenario>` is the name of the constraint set, for example `Moderate`.
 
