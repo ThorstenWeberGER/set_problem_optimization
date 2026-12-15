@@ -5,7 +5,7 @@ Generates interactive, multi-layered geospatial visualizations of optimization r
 
 Key Capabilities:
 * Interactive Mapping: Renders candidate locations, catchment zones, and state borders.
-* Choropleth Analytics: Visualizes customer density by PLZ with dynamic color scaling.
+* PLZ Shading: Radio buttons switch the PLZ colors between off, citizens and customers.
 * Integrated Dashboarding: Overlays floating KPI legends and constraint parameters.
 * Integrity Auditing: Validates visual data consistency against source demand data.
 
@@ -16,8 +16,11 @@ import html
 import logging
 import json
 import folium
+import numpy as np
 import pandas as pd
 import branca.colormap as cm
+from branca.element import MacroElement
+from folium.template import Template
 import config
 from modules import validator
 from modules.data_loader import normalize_plz
@@ -28,13 +31,21 @@ from modules.optimizer import opened_location_ids
 # 2026-01-17 10:00:01 - modules.optimizer - INFO - Calculating coverage...
 logger = logging.getLogger(__name__)
 
+# PLZ shading options: (config value, radio button label, TopoJSON property, legend caption)
+SHADINGS = [
+    ('off', 'PLZ shading: off', None, None),
+    ('citizens', 'PLZ shading: citizens', 'einwohner', 'Citizens per PLZ'),
+    ('customers', 'PLZ shading: customers', 'customer_count', 'Customers per PLZ'),
+]
+SCALE_MAX_KEYS = {'einwohner': 'citizens_scale_max', 'customer_count': 'customers_scale_max'}
+
 
 def create_comprehensive_map(df_candidates: pd.DataFrame, df_demand: pd.DataFrame,
                              is_opened: dict, location_stats: dict,
                              constraint_set: dict) -> folium.Map:
     """
     Create unified map with:
-    - Choropleth PLZ layer (color-coded by customer density)
+    - PLZ shading, switchable in the map: off, citizens or customers
     - Optimized location markers with catchment areas
     - State borders
     - Multiple legends
@@ -58,9 +69,11 @@ def create_comprehensive_map(df_candidates: pd.DataFrame, df_demand: pd.DataFram
     m = folium.Map(
         location=config.MAP['center'],
         zoom_start=config.MAP['zoom_start'],
-        tiles=config.MAP['tiles'],
+        tiles=None,
         control_scale=True              # show scale bar on top
     )
+    # Base map is always on; the radio buttons only switch the PLZ shading
+    folium.TileLayer(config.MAP['tiles'], control=False).add_to(m)
     
     # Add layers in order (bottom to top)
     opened = opened_location_ids(is_opened)
@@ -76,9 +89,6 @@ def create_comprehensive_map(df_candidates: pd.DataFrame, df_demand: pd.DataFram
     _add_constraint_legend(m, constraint_set)
     _add_performance_legend(m, df_demand, opened, location_stats)
     
-    # Add color scale for choropleth
-    _add_color_scale_legend(m)
-    
     # Add layer control
     folium.LayerControl(collapsed=False, autoZIndex=True).add_to(m)
     
@@ -92,7 +102,11 @@ def create_comprehensive_map(df_candidates: pd.DataFrame, df_demand: pd.DataFram
 
 def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.DataFrame) -> tuple:
     """
-    Add PLZ choropleth layer showing customer density.
+    Add the PLZ shading layers: off, citizens and customers.
+
+    The three are radio buttons in the layer control. config.MAP['plz_shading']
+    decides which one shows when the map opens. Each colored layer has its own
+    color legend, visible only while that layer is on.
     
     Returns:
         A tuple containing:
@@ -101,11 +115,8 @@ def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.Data
         - min_val (float): Minimum customer count displayed.
         - max_val (float): Maximum customer count displayed.
         Returns ({}, {}, 0, 0) on failure.
-        
-    Note:
-        This feature is primarily implemented for testing purposes.
     """
-    logger.info("Adding postal code choropleth layer...")
+    logger.info("Adding postal code shading layers...")
     
     try:
         # Load TopoJSON and check format
@@ -118,9 +129,6 @@ def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.Data
         
         logger.info(f"  TopoJSON loaded: {list(topojson_data['objects'].keys())}")
         
-        # Create feature group for plz-layer allowing layer to be toggled on/off
-        fg_plz = folium.FeatureGroup(name="Customer Distribution (PLZ)", show=True)
-        
         # Convert customer data to PLZ-to-customer_count mapping
         customer_map = {
             normalize_plz(plz): count
@@ -130,7 +138,7 @@ def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.Data
         # Track which PLZs from the customer data are actually found in the map
         matched_plzs = set()
         
-        # Add customer counts to TopoJSON geometries
+        # Add customer counts to TopoJSON geometries (citizens are already there as 'einwohner')
         if 'data' in topojson_data['objects']:
             geometries = topojson_data['objects']['data'].get('geometries', [])
             logger.info(f"  Processing {len(geometries)} PLZ geometries...")
@@ -160,7 +168,7 @@ def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.Data
             logger.warning(f"  ⚠ {missing_customers:,} customers are missing from the map visualization.")
             logger.debug(f"  Sample missing PLZs: {sorted(list(missing_plzs))[:10]}")
         
-        # Range of the displayed values (the color scale itself is fixed, see _customer_colormap)
+        # Range of the displayed values (the color scales themselves are fixed, see _shading_colormap)
         if matched_plzs:
             displayed_values = [customer_map[plz] for plz in matched_plzs]
             min_val = min(displayed_values)
@@ -169,48 +177,105 @@ def _add_postal_code_choropleth_layer(map_obj: folium.Map, df_customers: pd.Data
             min_val = 0
             max_val = 1
         logger.info(f"  Customers per PLZ on the map: {min_val} to {max_val} "
-                    f"(colors top out at {config.MAP['color_scale_max']})")
-        colormap = _customer_colormap()
+                    f"(colors top out at {config.MAP['customers_scale_max']})")
         
-        def get_color(feature):
-            """Get color based on customer count. Values above the scale get the top color."""
-            customers = feature.get('properties', {}).get('customer_count', 0) if feature else 0
-            return colormap(customers)
+        # One radio button per shading option; only the configured one shows on opening
+        for mode, label, prop, caption in SHADINGS:
+            group = folium.FeatureGroup(name=label, overlay=False,
+                                        show=(mode == config.MAP['plz_shading']))
+            if prop:
+                _plz_topojson_layer(topojson_data, prop).add_to(group)
+            group.add_to(map_obj)
+            if prop:
+                _ShadingLegend(group, _shading_colormap(prop), caption).add_to(map_obj)
         
-        # Create TopoJSON layer
-        topo = folium.TopoJson(
-            topojson_data,
-            'objects.data', 
-            style_function=lambda feature: {
-                'fillColor': get_color(feature),
-                'color': '#999999',
-                'weight': 0.5,
-                'opacity': 0.3,
-                'fillOpacity': 0.55,
-            }
-        )
-        
-        # Add tooltip
-        folium.GeoJsonTooltip(
-            fields=['plz', 'customer_count'],
-            aliases=['PLZ:', 'Customers:'],
-            style=("background-color: white; color: #333; font-family: sans-serif; "
-                   "font-size: 12px; padding: 10px;")
-        ).add_to(topo)
-        
-        topo.add_to(fg_plz)
-        fg_plz.add_to(map_obj)
-        logger.info("  ✓ Choropleth layer added")
+        logger.info(f"  ✓ PLZ shading added (shown on opening: {config.MAP['plz_shading']})")
         return customer_map, topojson_data, min_val, max_val
         
     except FileNotFoundError:
         logger.error(f"TopoJSON file not found: {config.PATHS['plz_topojson']}")
-        logger.warning("  ⚠ The map is saved WITHOUT the customer layer.")
+        logger.warning("  ⚠ The map is saved WITHOUT the PLZ shading.")
         return {}, {}, 0, 0
     except Exception as e:
-        logger.error(f"Error adding choropleth layer: {e}")
-        logger.warning("  ⚠ The map is saved WITHOUT the customer layer.")
+        logger.error(f"Error adding PLZ shading: {e}")
+        logger.warning("  ⚠ The map is saved WITHOUT the PLZ shading.")
         return {}, {}, 0, 0
+
+
+def _shading_colormap(prop: str) -> cm.LinearColormap:
+    """
+    Viridis scale from 0 to the configured maximum for one TopoJSON property.
+    Fills and legend both use it. Values above the maximum get the top color.
+    """
+    return cm.linear.viridis.scale(0, config.MAP[SCALE_MAX_KEYS[prop]])
+
+
+def _plz_topojson_layer(topojson_data: dict, prop: str) -> folium.TopoJson:
+    """PLZ polygons colored by one property, with a tooltip showing citizens and customers."""
+    colormap = _shading_colormap(prop)
+    
+    def style(feature):
+        value = (feature or {}).get('properties', {}).get(prop) or 0
+        return {
+            'fillColor': colormap(value),
+            'color': '#999999',
+            'weight': 0.5,
+            'opacity': 0.3,
+            'fillOpacity': 0.55,
+        }
+    
+    topo = folium.TopoJson(topojson_data, 'objects.data', style_function=style)
+    folium.GeoJsonTooltip(
+        fields=['plz', 'einwohner', 'customer_count'],
+        aliases=['PLZ:', 'Citizens:', 'Customers:'],
+        localize=True,
+        style=("background-color: white; color: #333; font-family: sans-serif; "
+               "font-size: 12px; padding: 10px;")
+    ).add_to(topo)
+    return topo
+
+
+class _ShadingLegend(MacroElement):
+    """Color legend of one shading layer. It shows only while that layer is on the map."""
+    
+    _template = Template("""
+        {% macro script(this, kwargs) %}
+        var {{ this.get_name() }} = L.control({position: 'bottomleft'});
+        {{ this.get_name() }}.onAdd = function () {
+            var div = L.DomUtil.create('div', 'plz-shading-legend');
+            div.innerHTML = {{ this.html|tojson }};
+            return div;
+        };
+        {{ this.layer.get_name() }}.on('add', function () {
+            {{ this.get_name() }}.addTo({{ this._parent.get_name() }});
+        });
+        {{ this.layer.get_name() }}.on('remove', function () {
+            {{ this.get_name() }}.remove();
+        });
+        if ({{ this._parent.get_name() }}.hasLayer({{ this.layer.get_name() }})) {
+            {{ this.get_name() }}.addTo({{ this._parent.get_name() }});
+        }
+        {% endmacro %}
+    """)
+    
+    def __init__(self, layer: folium.FeatureGroup, colormap: cm.LinearColormap, caption: str):
+        super().__init__()
+        self._name = 'ShadingLegend'
+        self.layer = layer
+        stops = ', '.join(colormap.rgb_hex_str(v) for v in np.linspace(colormap.vmin, colormap.vmax, 9))
+        top = colormap.vmax
+        self.html = f"""
+        <div style="background-color: white; border: 2px solid grey; border-radius: 10px;
+                    padding: 8px 12px; box-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 12px; color: #333;">
+            <b style="font-size: 13px;">{html.escape(caption)}</b>
+            <div style="width: 220px; height: 12px; margin: 6px 0 3px; border-radius: 2px;
+                        background: linear-gradient(to right, {stops});"></div>
+            <div style="display: flex; justify-content: space-between; width: 220px;">
+                <span>0</span><span>{top / 2:,.0f}</span><span>{top:,.0f}+</span>
+            </div>
+        </div>
+        """
 
 
 def _add_state_borders_layer(map_obj: folium.Map) -> None:
@@ -348,17 +413,3 @@ def _add_performance_legend(map_obj: folium.Map, df_demand: pd.DataFrame,
     </div>
     '''
     map_obj.get_root().html.add_child(folium.Element(legend_html))
-
-
-def _customer_colormap() -> cm.LinearColormap:
-    """One color scale for PLZ fills and their legend: 0 to MAP['color_scale_max'] customers."""
-    colormap = cm.linear.viridis.scale(0, config.MAP['color_scale_max'])
-    colormap.caption = f"Customers per PLZ ({config.MAP['color_scale_max']}+ share the top color)"
-    return colormap
-
-
-def _add_color_scale_legend(map_obj: folium.Map) -> None:
-    """
-    Add color scale legend for choropleth layer.
-    """
-    _customer_colormap().add_to(map_obj)
