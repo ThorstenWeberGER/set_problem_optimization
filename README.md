@@ -1,6 +1,6 @@
-# Set Coverage Optimizer: where to open a store?
+![Set Coverage Optimizer: where to open a store. A binary linear program picks the fewest locations that serve 90% of 90,000 simulated customers across Germany, with 3 constraint sets and 9 validation checks. The right side shows the project's real output map: customer density per postal code, the opened store locations with their catchment circles, and the Moderate constraint set](docs/hero-banner.png)
 
-<img src="collaterals/thinking_hard.png" width="500" alt="Heatmap">
+# Set Coverage Optimizer: where to open a store?
 
     Optimizing store locations using linear programming and geospatial analytics
 
