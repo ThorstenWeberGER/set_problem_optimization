@@ -1,16 +1,17 @@
 # Test suite package (English version)
 
-This package holds a test suite with 75 tests across 9 categories, and everything you need to run it.
+The `tests/` folder holds a test suite with 85 tests, and the guides to run it.
 
 ## Files
 
-The package has three files:
+The folder has four files. The dependencies are in `requirements.txt` in the project root.
 
 ```
-test_suite_package/
-├── requirements.txt              ← Install dependencies
-├── quick_start_en.md             ← Setup guide
-└── test_suite_final_en.py        ← 75 tests (copy to ./tests/)
+tests/
+├── README.md                     ← This overview
+├── quick_start.md                ← Setup guide
+├── test_suite.py                 ← 85 tests
+└── tests_readme.md               ← Complete documentation
 ```
 
 ### requirements.txt
@@ -19,7 +20,11 @@ One dependencies file, for a 1-command install. It also supports HTML coverage r
 
 ```
 Core data processing: pandas, numpy
-Optimization: scikit-learn, pulp
+Optimization: pulp
+Geocoding: pgeocode
+Visualization: folium, branca
+Distance calculations: scikit-learn
+Excel support: openpyxl
 Testing: pytest
 Coverage reports: coverage
 ```
@@ -39,7 +44,7 @@ The English quick start guide covers:
 
 The complete English test suite, ready to run:
 
-- 75 tests in 9 test classes
+- 85 tests: 77 in 18 test classes, plus 2 parametrized functions with 4 cases each
 - Critical Fix #3 validation tests
 - end-to-end integrity checks
 - fixtures for test data
@@ -52,44 +57,53 @@ The complete English test suite, ready to run:
 pip install -r requirements.txt
 ```
 
-### Step 2: Copy the test file
+### Step 2: Run all tests
+
+Run this from the project root, because the tests import `config` and `modules` from there:
+
 ```bash
-cp test_suite_final_en.py ./tests/test_suite_final.py
+python -m pytest tests/test_suite.py -v
 ```
 
-### Step 3: Run all tests
-```bash
-pytest tests/test_suite_final.py -v
+The run collects 85 tests:
 ```
-
-Expected output:
-```
-======================== 75 passed in 2.34s ========================
+collected 85 items
 ```
 
 ## Generate an HTML coverage report
 
 ```bash
-pytest tests/test_suite_final.py --cov=modules --cov-report=html
+python -m pytest tests/test_suite.py --cov=modules --cov-report=html
 ```
 
 Then open `htmlcov/index.html` in your browser.
 
 ## Test categories
 
-The 75 tests fall into 9 categories:
+The 85 tests fall into 18 test classes and 2 parametrized functions:
 
-| Category | Tests | Purpose |
+| Test class or function | Tests | Purpose |
 |----------|-------|---------|
-| Data Loader | 8 | German format handling, including the decimal comma (1.234,56) |
-| Customer Generator | 5 | Duplicate aggregation (PLZ) |
-| Optimizer Coverage | 5 | Distance & reachability |
-| **Export Results** | **8** | **Fix #3 validation** |
-| **End-to-End Integrity** | **9** | **4900 = 4900 check** |
-| Data Consistency | 3 | Pipeline flow |
-| Validator | 2 | Schema validation |
-| Data Types | 3 | Type correctness |
-| Visualizer | 2 | Choropleth data |
+| `TestDataLoader` | 8 | German format handling, including the decimal comma (1.234,56) |
+| `TestCustomerGenerator` | 5 | Duplicate aggregation (PLZ) |
+| `TestOptimizerCoverage` | 5 | Distance & reachability |
+| `TestOptimizerDeduplication` | 2 | Overlap resolution (`resolve_customer_overlap`) |
+| **`TestExportResults`** | **7** | **Fix #3 validation** |
+| **`TestE2EIntegrity`** | **9** | **4900 = 4900 check** |
+| `TestDataConsistency` | 3 | Pipeline flow |
+| `TestValidator` | 2 | Schema validation |
+| `TestDataTypes` | 3 | Type correctness |
+| `TestVisualizer` | 2 | Map creation |
+| `TestVisualizerChoropleth` | 2 | Choropleth data |
+| `test_plz_formatting_parametrized` | 4 | PLZ formatting |
+| `test_distance_weight_decay_parametrized` | 4 | Weight decay by distance |
+| `TestEdgeCases` | 4 | Edge cases and boundary conditions |
+| `TestIntegration` | 2 | Several modules combined |
+| `TestPerformanceQuality` | 2 | Performance |
+| `TestSolverOutputTracking` | 6 | Solver output structure and counts |
+| `TestExportIntegrityTracking` | 6 | CSV export keeps all data |
+| `TestVisualizerInputValidation` | 4 | Map receives the exported data |
+| `TestDataFlowIntegrityChain` | 5 | Solver → export → map |
 
 ## 3 critical tests
 
@@ -97,19 +111,19 @@ These three tests must pass.
 
 ### 1. Fix #3 validation
 ```bash
-pytest tests/test_suite_final.py::TestOptimizerExportResults::test_customers_served_lte_customers_reachable -v
+python -m pytest tests/test_suite.py::TestExportResults::test_fix3_customers_served_lte_reachable -v
 ```
 **Must pass:** customers_served ≤ customers_reachable
 
 ### 2. Data integrity (4900 = 4900)
 ```bash
-pytest tests/test_suite_final.py::TestEndToEndCustomerCountIntegrity::test_customer_generation_matches_fixture -v
+python -m pytest tests/test_suite.py::TestE2EIntegrity::test_e2e_4900_equals_4900 -v
 ```
 **Must pass:** no data loss through the pipeline
 
 ### 3. Reachability
 ```bash
-pytest tests/test_suite_final.py::TestOptimizerCoverage::test_coverage_calculation_all_customers_reachable -v
+python -m pytest tests/test_suite.py::TestOptimizerCoverage::test_coverage_calculation_all_customers_reachable -v
 ```
 **Must pass:** all customers have reachable locations
 
@@ -117,36 +131,36 @@ pytest tests/test_suite_final.py::TestOptimizerCoverage::test_coverage_calculati
 
 ```bash
 # Run all tests
-pytest tests/test_suite_final.py -v
+python -m pytest tests/test_suite.py -v
 
 # Run with timing
-pytest tests/test_suite_final.py -v --durations=10
+python -m pytest tests/test_suite.py -v --durations=10
 
 # Only show failures
-pytest tests/test_suite_final.py -q
+python -m pytest tests/test_suite.py -q
 
 # Generate coverage report
-pytest tests/test_suite_final.py --cov=modules --cov-report=html
+python -m pytest tests/test_suite.py --cov=modules --cov-report=html
 
 # Debug specific test
-pytest tests/test_suite_final.py::TestOptimizerExportResults -vv
+python -m pytest tests/test_suite.py::TestExportResults -vv
 
 # Stop on first failure
-pytest tests/test_suite_final.py -x
+python -m pytest tests/test_suite.py -x
 ```
 
 ## Expected performance
 
 | Metric | Value |
 |--------|-------|
-| Total tests | 75 |
+| Total tests | 85 |
 | Expected runtime | 2-3 seconds |
 | Code coverage | ~85% |
 | Installation time | < 2 minutes |
 
 ## Troubleshooting
 
-- **Installation issues:** see the troubleshooting section in `quick_start_en.md`.
+- **Installation issues:** see the troubleshooting section in `quick_start.md`.
 - **Test failures:** run with `-vv --tb=short` for details.
 
 ---

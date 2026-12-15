@@ -8,7 +8,7 @@
 
 This pet project solves a classical facility location problem. A real-world business problem from a recent intern inspired it, along with my love for data, optimization and visualization.
 
-    Min-Max-Problem: How can serve most customers with as few outlets as possible?
+    Min-Max-Problem: How can we serve most customers with as few outlets as possible?
 
 I built the solution for real-world use. It:
 
@@ -64,7 +64,7 @@ python main.py
 
 ### 3. System workflow
 
-<img src="collaterals/workflow.png" width="400" alt="Heatmap">
+<img src="collaterals/workflow.png" width="400" alt="Workflow: validate input files, load and clean city data, load or generate customers, ask for constraints, create maps, open results in the browser">
 
 ## Configuration (config.py)
 
@@ -73,20 +73,29 @@ python main.py
 These are the main business parameters:
 
 ```python
-service_level = 0.90
-total_customers = 90000
+OPTIMIZATION = {
+    'service_level': 0.90,  # 90% of customers must be covered
+    # ...
+}
+
+CUSTOMER_GENERATION = {
+    'total_customers': 90000,
+    # ...
+}
 
 CONSTRAINT_SETS = [
     {
         'name': 'Conservative',
-        'max_distance_km': 100,
-        'decay_start_km': 90,
+        'max_distance_km': 100.0,
+        'decay_start_km': 90.0,
         'cost_top_city': 0.8,
-        'cost_standard': 1.0
-    }]
-
-Change values and add new constraints sets to run different business scenarios.
+        'cost_standard': 1.0,
+    },
+    # 'Moderate' and 'Aggressive' follow, with the same keys
+]
 ```
+
+Change values and add new constraint sets to run different business scenarios.
 
 ## Optimization logic
 
@@ -103,18 +112,19 @@ Each run follows these steps:
 The code is laid out like this:
 
 ```
-project_root/ 
-│ 
-├── main.py # Orchestration 
-├── config.py # Business parameters 
-│ ├── modules/ 
-│ ├── validator.py # 9 data & logic checks 
-│ ├── data_loader.py # City data + geocoding 
-│ ├── customer_generator.py 
-│ ├── optimizer.py # LP solver 
-│ └── visualizer.py # Interactive maps 
-│ ├── sources/ # Input data 
-├── results/ # Outputs 
+project_root/
+│
+├── main.py                    # Orchestration
+├── config.py                  # Business parameters
+├── modules/
+│   ├── validator.py           # 9 data & logic checks
+│   ├── data_loader.py         # City data + geocoding
+│   ├── customer_generator.py
+│   ├── optimizer.py           # LP solver
+│   └── visualizer.py          # Interactive maps
+├── sources/                   # Input data
+├── results/                   # Outputs
+├── tests/                     # Test suite (pytest)
 └── optimization_process.log
 ```
 
@@ -122,12 +132,14 @@ project_root/
 
 Each run delivers data files and an interactive HTML map:
 
-| Aspect | Object |  | 
-| :-- | :-- | :-- |
-| Data | customers.csv<br>optimized_locations_.csv 
-| Interactive HTML map| Customer density (PLZ)<br>Store locations<br> Catchment areas<br>KPI Legends
+| Aspect | Object |
+| :-- | :-- |
+| Data | `customers.csv`<br>`optimized_locations_<scenario>.csv` |
+| Interactive HTML map | Customer density (PLZ)<br>Store locations<br>Catchment areas<br>KPI Legends |
 
-<img src="collaterals/visualization.png" width="400" alt="Heatmap">
+`<scenario>` is the name of the constraint set, for example `Moderate`.
+
+<img src="collaterals/visualization.png" width="400" alt="Output map of Germany for the Moderate constraint set: customers per postal code, opened store locations with catchment circles, and legends for the constraint set and the results">
 
 ## Data quality and validation
 
@@ -135,7 +147,7 @@ The system runs 9+ automated checks during runtime:
 
 |  |  |
 | :-- | :-- |
-| * File existence<br>* Schema validation<br>* Constraint logic<br>* Geocoding quality<br>* Coverage feasibility<br>* Optimization status<br>* Duplicate PLZ handling<br>* Critical errors stop execution.<br>* Warnings are logged and reported.| <img src="collaterals/logging.png" width="300" alt="Heatmap">
+| * File existence<br>* Schema validation<br>* Constraint logic<br>* Geocoding quality<br>* Coverage feasibility<br>* Optimization status<br>* Duplicate PLZ handling<br>* Critical errors stop execution.<br>* Warnings are logged and reported.| <img src="collaterals/logging.png" width="300" alt="Console log of a run: validation of the input files, then loading of the city data">
 
 ## Engineering highlights
 
@@ -143,16 +155,16 @@ The project uses production-ready analytics engineering practices:
 
 |  |  |
 | -- | -- |
-| - Modular architecture<br>- Centralized config<br>- Defensive validation<br>- Smart caching<br>- Structured logging<br>- Synthetic data generation<br>- Interactive map| <img src="collaterals/best_practices.png" width="300" alt="Heatmap">
+| - Modular architecture<br>- Centralized config<br>- Defensive validation<br>- Smart caching<br>- Structured logging<br>- Synthetic data generation<br>- Interactive map| <img src="collaterals/best_practices.png" width="300" alt="Infographic of the engineering practices: defensive validation, modular architecture and centralized configuration">
 
 ## License
 
-This is a private project. All rights reserved.
+MIT License, copyright (c) 2026 Thorsten Weber. See [LICENSE](LICENSE).
 
 For improvements or bug reports, contact me.
 
 ---
 
 **Version**: 2.0  
-**Last Updated**: January 2025  
+**Last Updated**: January 2026  
 **Python**: 3.8+
