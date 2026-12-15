@@ -1,164 +1,40 @@
-# Test suite package (English version)
+# Test suite
 
-The `tests/` folder holds a test suite with 85 tests, and the guides to run it.
+The tests call the real functions in `modules/` and `main.py` with small, hand-checkable data. They need no network, write only to a temp folder and open no browser.
 
-## Files
+## Run the tests
 
-The folder has four files. The dependencies are in `requirements.txt` in the project root.
+Run from the project root:
 
-```
-tests/
-├── README.md                     ← This overview
-├── quick_start.md                ← Setup guide
-├── test_suite.py                 ← 85 tests
-└── tests_readme.md               ← Complete documentation
-```
-
-### requirements.txt
-
-One dependencies file, for a 1-command install. It also supports HTML coverage reports:
-
-```
-Core data processing: pandas, numpy
-Optimization: pulp
-Geocoding: pgeocode
-Visualization: folium, branca
-Distance calculations: scikit-learn
-Excel support: openpyxl
-Testing: pytest
-Coverage reports: coverage
-```
-
-### quick_start.md
-
-The English quick start guide covers:
-
-- installation steps
-- running tests
-- understanding output
-- common commands
-- troubleshooting
-- next steps
-
-### test_suite.py
-
-The complete English test suite, ready to run:
-
-- 85 tests: 77 in 18 test classes, plus 2 parametrized functions with 4 cases each
-- Critical Fix #3 validation tests
-- end-to-end integrity checks
-- fixtures for test data
-- full English documentation
-
-## Get started in 2 minutes
-
-### Step 1: Install dependencies
 ```bash
 pip install -r requirements.txt
+python -m pytest            # all tests, about 5 seconds
+python -m pytest -x -q      # stop at the first failure
+python -m pytest tests/test_optimizer.py -v
 ```
 
-### Step 2: Run all tests
-
-Run this from the project root, because the tests import `config` and `modules` from there:
+Coverage report:
 
 ```bash
-python -m pytest tests/test_suite.py -v
+python -m pytest --cov=modules --cov-report=html   # then open htmlcov/index.html
 ```
 
-The run collects 85 tests:
-```
-collected 85 items
-```
+GitHub Actions runs the suite on every pull request and push to `main`, on Python 3.10 and 3.13 (`.github/workflows/tests.yml`).
 
-## Generate an HTML coverage report
+## What each file covers
 
-```bash
-python -m pytest tests/test_suite.py --cov=modules --cov-report=html
-```
+| File | Tests | What it proves |
+|---|---|---|
+| `test_data_loader.py` | 18 | PLZ become 5-digit strings, German number formats convert, exactly 200 cities are flagged top 200, geocoding drops unknown PLZ and leaves the caller's data unchanged |
+| `test_customer_generator.py` | 6 | Generated customers hit the configured total, land on valid PLZ near their city (never scattered across Germany), and duplicate PLZ are merged |
+| `test_optimizer.py` | 16 | Coverage matches a slow reference implementation, the decay curve, the solver picks the cheapest sufficient locations, each customer is counted once at the closest opened location, the CSV export |
+| `test_validator.py` | 15 | Missing files, columns, rows and constraint keys stop the run; costs that bonuses wipe out and out-of-range config values are rejected |
+| `test_visualizer.py` | 7 | PLZ fills and color legend share one scale, one marker per opened location, legend totals, escaped city names, base map without API key |
+| `test_main.py` | 13 | Constraint set input parsing, logging honours `config.LOGGING` |
+| `test_pipeline.py` | 1 | End to end on small data: CSV, map popups and map legend report the same covered customers, and that number is every customer within reach of an opened location |
 
-Then open `htmlcov/index.html` in your browser.
+Shared fixtures live in `conftest.py`. `pytest.ini` puts the project root on the import path, so plain `pytest` works too.
 
-## Test categories
+## Add a test
 
-The 85 tests fall into 18 test classes and 2 parametrized functions:
-
-| Test class or function | Tests | Purpose |
-|----------|-------|---------|
-| `TestDataLoader` | 8 | German format handling, including the decimal comma (1.234,56) |
-| `TestCustomerGenerator` | 5 | Duplicate aggregation (PLZ) |
-| `TestOptimizerCoverage` | 5 | Distance & reachability |
-| `TestOptimizerDeduplication` | 2 | Overlap resolution (`resolve_customer_overlap`) |
-| **`TestExportResults`** | **7** | **Fix #3 validation** |
-| **`TestE2EIntegrity`** | **9** | **4900 = 4900 check** |
-| `TestDataConsistency` | 3 | Pipeline flow |
-| `TestValidator` | 2 | Schema validation |
-| `TestDataTypes` | 3 | Type correctness |
-| `TestVisualizer` | 2 | Map creation |
-| `TestVisualizerChoropleth` | 2 | Choropleth data |
-| `test_plz_formatting_parametrized` | 4 | PLZ formatting |
-| `test_distance_weight_decay_parametrized` | 4 | Weight decay by distance |
-| `TestEdgeCases` | 4 | Edge cases and boundary conditions |
-| `TestIntegration` | 2 | Several modules combined |
-| `TestPerformanceQuality` | 2 | Performance |
-| `TestSolverOutputTracking` | 6 | Solver output structure and counts |
-| `TestExportIntegrityTracking` | 6 | CSV export keeps all data |
-| `TestVisualizerInputValidation` | 4 | Map receives the exported data |
-| `TestDataFlowIntegrityChain` | 5 | Solver → export → map |
-
-## 2 critical tests
-
-These two tests must pass.
-
-### 1. Fix #3 validation
-```bash
-python -m pytest tests/test_suite.py::TestExportResults::test_fix3_customers_served_lte_reachable -v
-```
-**Must pass:** customers_served ≤ customers_reachable
-
-### 2. Data integrity (4900 = 4900)
-```bash
-python -m pytest tests/test_suite.py::TestE2EIntegrity::test_e2e_4900_equals_4900 -v
-```
-**Must pass:** no data loss through the pipeline
-
-## Common commands
-
-```bash
-# Run all tests
-python -m pytest tests/test_suite.py -v
-
-# Run with timing
-python -m pytest tests/test_suite.py -v --durations=10
-
-# Only show failures
-python -m pytest tests/test_suite.py -q
-
-# Generate coverage report
-python -m pytest tests/test_suite.py --cov=modules --cov-report=html
-
-# Debug specific test
-python -m pytest tests/test_suite.py::TestExportResults -vv
-
-# Stop on first failure
-python -m pytest tests/test_suite.py -x
-```
-
-## Expected performance
-
-| Metric | Value |
-|--------|-------|
-| Total tests | 85 |
-| Expected runtime | 2-3 seconds |
-| Code coverage | ~85% |
-| Installation time | < 2 minutes |
-
-## Troubleshooting
-
-- **Installation issues:** see the troubleshooting section in `quick_start.md`.
-- **Test failures:** run with `-vv --tb=short` for details.
-
----
-
-**Version:** 2.0 English  
-**Date:** 2026-01-16  
-**Status:** Ready to use
+Call the function under test with a small input and assert on its output. Use the `tmp_outputs` fixture whenever the code writes files, and `fake_pgeocode` when it geocodes.

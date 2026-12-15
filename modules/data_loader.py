@@ -22,6 +22,17 @@ from modules import validator
 logger = logging.getLogger(__name__)
 
 
+def normalize_plz(value) -> str:
+    """
+    Turn a postal code into a 5-digit string.
+    '1067', 1067, 1067.0 and '01067' all become '01067'.
+    """
+    text = str(value).strip()
+    if text.endswith('.0'):
+        text = text[:-2]
+    return text.zfill(5)
+
+
 def load_and_clean_cities() -> pd.DataFrame:
     """
     Load city data from Excel and clean it for optimization.
@@ -61,13 +72,11 @@ def load_and_clean_cities() -> pd.DataFrame:
             df[col] = df[col].apply(lambda x: _convert_numeric_ger_to_eng(x, float))
     
     # Clean PLZ codes (keep as string, pad to 5 digits)
-    if 'plz' in df.columns:
-        df['plz'] = df['plz'].astype(str).str.replace('.0', '', regex=False).str.zfill(5)
-        logger.info(f"  ✓ Cleaned {len(df)} PLZ codes")
+    df['plz'] = df['plz'].map(normalize_plz)
+    logger.info(f"  ✓ Cleaned {len(df)} PLZ codes")
     
-    # Identify top 200 cities by population
-    threshold = df['population_total'].nlargest(200).min()
-    df['is_top_200'] = df['population_total'] >= threshold
+    # Identify top 200 cities by population (exactly 200, ties go to the first listed)
+    df['is_top_200'] = df.index.isin(df['population_total'].nlargest(200).index)
     logger.info(f"  ✓ Identified {df['is_top_200'].sum()} cities in top 200")
     
     # Reorder columns for readability
@@ -97,8 +106,9 @@ def add_coordinates(df: pd.DataFrame, plz_column: str) -> pd.DataFrame:
     valid_zip_set = set(valid_geo_data['postal_code'].unique())
     logger.info(f"  Reference database loaded: {len(valid_zip_set)} valid German postal codes")
     
-    # Clean postal codes
-    df[plz_column] = df[plz_column].str.replace('.0', '', regex=False).str.zfill(5)
+    # Clean postal codes (on a copy: the caller's DataFrame stays unchanged)
+    df = df.copy()
+    df[plz_column] = df[plz_column].map(normalize_plz)
     initial_count = len(df)
     
     # Filter to only valid postal codes
@@ -124,13 +134,15 @@ def add_coordinates(df: pd.DataFrame, plz_column: str) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
-def _convert_numeric_ger_to_eng(value, target_type):
+def _convert_numeric_ger_to_eng(value, target_type: type):
     """
     Convert numeric values from German string format to standard floats/ints.
     Handles German decimal notation (. for thousands, , for decimals).
+    Missing or unreadable values become 0 of the target type.
     """
+    zero = target_type(0)
     if pd.isna(value) or value == '':
-        return 0 if target_type == int else 0.0
+        return zero
     
     if isinstance(value, str):
         value = value.replace('.', '').replace(',', '.')
@@ -139,4 +151,4 @@ def _convert_numeric_ger_to_eng(value, target_type):
         num = float(value)
         return int(round(num)) if target_type == int else float(num)
     except (ValueError, TypeError):
-        return 0
+        return zero

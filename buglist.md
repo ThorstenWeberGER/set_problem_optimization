@@ -1,12 +1,19 @@
 # Containts bugs to solve
 
 **open**
-- map plz 
-    - plz5 cells show very low customers per plz
-    - sum plz5 cells for a location "seems" not to come to total shown in popup of location
 - no bug but: understand the impfact of different constraints
 
-**solved
+**solved (v2.1, December 2026)**
+- map plz: plz5 cells show very low customers per plz
+    - mostly by design: 4% rural customers are spread over all PLZ, 1-2 per PLZ. In a run with 90,000 customers, 80% of PLZ had 10 or fewer.
+    - real bug found on the way: Hamburg's PLZ 20038 in the city list has no map shape. Customers that found no valid PLZ nearby were placed at a random PLZ anywhere in Germany: 4,283 customers (5%) in one run. 4,201 of them were Hamburg's 5,650, so Hamburg kept only a quarter of its demand.
+    - fix: customers are drawn evenly from the valid PLZ in range. If there is none, they go to the numerically closest valid PLZ. Nobody is scattered.
+- map plz: sum of plz5 cells inside a location's circle does not match the popup total
+    - cause 1: a customer inside two circles counts once, at the closest opened location. So cells inside overlapping circles add up to more than one popup.
+    - cause 2 (bug): popups only counted customers the solver flagged "served". That flag costs nothing, so the solver may leave it at 0 for a customer an opened location reaches anyway.
+    - fix: every customer within reach of an opened location is counted, once, at the closest one. CSV, popups and legend now report the same total. Weighted customers follow the decay curve exactly instead of a proportional estimate.
+
+**solved (earlier)**
 - locations stats between results on map and exported CSV are consistent, BUT: sum of total customers AND total weighted customers 
     - does not match to legend sums
     - does not sum up to 90k total and 81k goal

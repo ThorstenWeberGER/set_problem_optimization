@@ -2,6 +2,32 @@
 
 A prioritized analysis of areas for improvement across the Location Optimization System codebase. Each item includes the specific file, line number, and a concrete suggestion.
 
+## Status (v2.1, December 2026)
+
+Line numbers below refer to v2.0, when this list was written.
+
+| Item | Status |
+|---|---|
+| 1.1 Bare `except:` | Done. Both removed; `_get_real_nearby_plz` was replaced. |
+| 1.2 Silent choropleth failure | Done. A warning says the map has no customer layer. |
+| 1.3 Interactive input | Done. `parse_constraint_selection()` names the bad entry. |
+| 2 Hardcoded values | Done. `config.MAP`, `OPTIMIZATION['binary_threshold']`, PLZ radii in `CUSTOMER_GENERATION`. The 20-attempt loop is gone. |
+| 3.1 Nested coverage loop | Done. Vectorized; same output, coverage step about 20x faster. |
+| 3.2 Haversine in overlap resolution | Done. One vectorized distance matrix to the opened locations. |
+| 3.3 Rural generation | Done. One batched draw. |
+| 3.4 Double TopoJSON pass | Open. Small gain. |
+| 4.1 PLZ formatting | Done. `data_loader.normalize_plz()` everywhere. |
+| 4.2 Binary threshold | Done. `optimizer.opened_location_ids()`. |
+| 4.3 Duplicate validation steps | Done. `_validate_customers()`. |
+| 5.1 `calculate_coverage()` | Done. `distance_matrix_km()` and `decay_weight()` split out. |
+| 5.2 `main()` / 5.3 `load_and_clean_cities()` | Open. |
+| 6 Type hints and docstring style | Partly done. |
+| 7 Dead code, stale TODO, typo | Done. |
+| 8.1 to 8.3 Input validation | Done. Constraint keys, empty data, `validator.check_config()` at startup. |
+| 9.1 to 9.3 Testability | Done. The suite calls the real functions, including the solver. |
+| 10.1 HTML injection | Done. City names are escaped. |
+| 10.2 JSON size limits | Open. Not needed for the shipped files. |
+
 ---
 
 ## 1. Error Handling (High Priority)

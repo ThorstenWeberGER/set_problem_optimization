@@ -39,16 +39,21 @@ OPTIMIZATION = {
     'prestige_bonus': 0.1,  # Bonus for top 200 cities
     'earth_radius_km': 6371.0,
     'min_weight_at_max': 0.5,  # Minimum weight at max distance (decay function)
+    'binary_threshold': 0.5,   # Solver value above which a location counts as opened
 }
 
 # == CUSTOMER GENERATION ======================================================
 CUSTOMER_GENERATION = {
     'total_customers': 90000,
+    'force_regenerate': True,   # False: reuse results/customers.csv if it exists
     'distribution': {
         'top10': 0.40,      # 40% in top 10 cities
         'top200': 0.56,     # 56% in cities 11-200
         'rural': 0.04       # 4% in rural areas
-    }
+    },
+    # Customers of a city land on real PLZ within +/- this many PLZ numbers
+    'plz_radius_top10': 80,
+    'plz_radius_top200': 20,
 }
 
 # == DATA CONVERSION ==========================================================
@@ -82,6 +87,15 @@ CONSTRAINT_SETS = [
         'cost_standard': 0.9,
     },
 ]
+
+# == MAP =======================================================================
+MAP = {
+    'center': [51.1657, 10.4515],  # Center of Germany
+    'zoom_start': 6,
+    # Base map. 'CartoDB Positron' (grey) now needs an API key from carto.com.
+    'tiles': 'OpenStreetMap',
+    'color_scale_max': 50,  # Customers per PLZ at which the color scale tops out
+}
 
 # == VALIDATION THRESHOLDS ====================================================
 VALIDATION = {

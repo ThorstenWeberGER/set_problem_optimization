@@ -15,8 +15,7 @@ for non-breaking data quality issues.
 import os
 import logging
 import pandas as pd
-import numpy as np
-from typing import Dict, List, Tuple
+from typing import Dict, List
 import config
 
 logger = logging.getLogger(__name__)
@@ -25,6 +24,51 @@ logger = logging.getLogger(__name__)
 class ValidationError(Exception):
     """Custom exception for critical validation failures."""
     pass
+
+
+REQUIRED_CONSTRAINT_KEYS = ['name', 'max_distance_km', 'decay_start_km', 'cost_top_city', 'cost_standard']
+
+
+def check_config() -> None:
+    """
+    Validation #0: Check that config values are in sensible ranges.
+    CRITICAL - Fails fast before any data is loaded.
+    """
+    logger.info("Validating configuration...")
+
+    opt = config.OPTIMIZATION
+    gen = config.CUSTOMER_GENERATION
+    errors = []
+
+    if not 0 < opt['service_level'] <= 1:
+        errors.append(f"service_level must be in (0, 1], got {opt['service_level']}")
+    for key in ('customer_bonus', 'prestige_bonus'):
+        if not 0 <= opt[key] < 1:
+            errors.append(f"{key} must be in [0, 1), got {opt[key]}")
+    if not 0 <= opt['min_weight_at_max'] <= 1:
+        errors.append(f"min_weight_at_max must be in [0, 1], got {opt['min_weight_at_max']}")
+    if not 0 < opt['binary_threshold'] < 1:
+        errors.append(f"binary_threshold must be in (0, 1), got {opt['binary_threshold']}")
+    if gen['total_customers'] <= 0:
+        errors.append(f"total_customers must be positive, got {gen['total_customers']}")
+
+    share_sum = sum(gen['distribution'].values())
+    if abs(share_sum - 1.0) > 1e-9:
+        errors.append(f"customer distribution shares must sum to 1, got {share_sum}")
+
+    names = [cs.get('name') for cs in config.CONSTRAINT_SETS]
+    if len(names) != len(set(names)):
+        errors.append(f"constraint set names must be unique (they name the output files): {names}")
+
+    if errors:
+        error_msg = "Invalid configuration:\n  " + "\n  ".join(errors)
+        logger.error(error_msg)
+        raise ValidationError(error_msg)
+
+    for constraint_set in config.CONSTRAINT_SETS:
+        check_constraint_logic(constraint_set)
+
+    logger.info("  ✓ Configuration is valid")
 
 
 def check_input_files() -> None:
@@ -67,6 +111,11 @@ def check_file_structure(df: pd.DataFrame, required_columns: List[str],
     
     if missing_cols:
         error_msg = f"{file_description} missing required columns: {missing_cols}"
+        logger.error(error_msg)
+        raise ValidationError(error_msg)
+
+    if df.empty:
+        error_msg = f"{file_description} has no rows"
         logger.error(error_msg)
         raise ValidationError(error_msg)
     
@@ -147,21 +196,31 @@ def check_constraint_logic(constraint_set: Dict) -> None:
     Validation #3: Verify constraint set parameters are logical.
     CRITICAL - Fails if constraints are impossible.
     """
-    logger.info(f"Validating constraint set '{constraint_set['name']}'...")
+    name = constraint_set.get('name', '<unnamed>')
+    logger.info(f"Validating constraint set '{name}'...")
+
+    missing_keys = [key for key in REQUIRED_CONSTRAINT_KEYS if key not in constraint_set]
+    if missing_keys:
+        error_msg = f"Constraint set '{name}' is missing keys: {missing_keys}"
+        logger.error(error_msg)
+        raise ValidationError(error_msg)
     
     errors = []
     
     # max_distance must be greater than decay_start
     if constraint_set['max_distance_km'] <= constraint_set['decay_start_km']:
         errors.append(f"max_distance_km ({constraint_set['max_distance_km']}) must be > decay_start_km ({constraint_set['decay_start_km']})")
+    if constraint_set['decay_start_km'] < 0:
+        errors.append(f"decay_start_km must be >= 0, got {constraint_set['decay_start_km']}")
     
-    # Cost values must be positive
-    if constraint_set['cost_top_city'] <= 0 or constraint_set['cost_standard'] <= 0:
-        errors.append("Cost values must be positive")
-    
-    # Service level must be between 0 and 1
-    if not (0 < config.OPTIMIZATION['service_level'] <= 1):
-        errors.append(f"service_level must be between 0 and 1, got {config.OPTIMIZATION['service_level']}")
+    # Costs must stay positive after the largest possible bonus,
+    # otherwise the solver opens locations for free
+    max_bonus = config.OPTIMIZATION['customer_bonus'] + config.OPTIMIZATION['prestige_bonus']
+    if min(constraint_set['cost_top_city'], constraint_set['cost_standard']) <= max_bonus:
+        errors.append(
+            f"cost_top_city and cost_standard must be greater than the maximum bonus ({max_bonus:g}), "
+            f"got {constraint_set['cost_top_city']} and {constraint_set['cost_standard']}"
+        )
     
     if errors:
         error_msg = f"Invalid constraint set '{constraint_set['name']}':\n  " + "\n  ".join(errors)
@@ -236,23 +295,25 @@ def check_optimization_result(problem, is_opened: Dict, is_served: Dict,
         raise ValidationError(error_msg)
     
     # Check if any locations were opened
-    num_opened = sum(1 for v in is_opened.values() if v.value() > 0.5)
+    threshold = config.OPTIMIZATION['binary_threshold']
+    num_opened = sum(1 for v in is_opened.values() if (v.value() or 0) > threshold)
     if num_opened == 0:
         error_msg = "Optimization resulted in 0 opened locations - check constraints"
         logger.error(error_msg)
         raise ValidationError(error_msg)
         
-    # Verify actual coverage matches requirement
+    # Verify the solver met the service level. The 'served' flag is a lower bound:
+    # the reported coverage (after resolve_customer_overlap) can be higher.
     covered_customers = sum(
         df_demand.at[idx, 'customer_count']
         for idx in df_demand.index
-        if is_served[idx].value() > 0.5
+        if (is_served[idx].value() or 0) > threshold
     )
     total_customers = df_demand['customer_count'].sum()
     actual_service_level = covered_customers / total_customers
     
-    logger.info(f"    {num_opened} locations opened covering {covered_customers} customers out of {total_customers}")
-    logger.info(f"    Actual service level achieved: {actual_service_level:.1%}")
+    logger.info(f"    {num_opened} locations opened; solver marks {covered_customers} of {total_customers} customers as served")
+    logger.info(f"    Service level guaranteed by the solver: {actual_service_level:.1%}")
     
     if actual_service_level < config.OPTIMIZATION['service_level'] - 0.001:  # Small tolerance
         logger.warning(f"  ⚠ Service level below target: {actual_service_level:.1%} < {config.OPTIMIZATION['service_level']:.1%}")

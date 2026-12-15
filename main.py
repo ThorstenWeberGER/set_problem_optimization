@@ -20,6 +20,7 @@ import logging
 import sys
 import os
 import webbrowser
+from typing import List
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -29,15 +30,16 @@ from modules import validator, data_loader, customer_generator, optimizer, visua
 
 
 def setup_logging():
-    """Configure logging for the entire application."""
+    """Configure logging for the entire application from config.LOGGING."""
+    handlers = [logging.FileHandler(config.PATHS['log_file'], mode='a', encoding='utf-8')]
+    if config.LOGGING['console']:
+        handlers.append(logging.StreamHandler())
     logging.basicConfig(
-        level=logging.INFO,
+        level=config.LOGGING['level'],
         format=config.LOGGING['format'],
         datefmt=config.LOGGING['datefmt'],
-        handlers=[
-            logging.FileHandler(config.PATHS['log_file'], mode='a', encoding='utf-8'),
-            logging.StreamHandler()
-        ]
+        handlers=handlers,
+        force=True,
     )
 
 
@@ -46,12 +48,33 @@ def print_banner():
     banner = """
     ╔════════════════════════════════════════════════════════════╗
     ║                                                            ║
-    ║          LOCATION OPTIMIZATION SYSTEM v2.0                 ║
+    ║          LOCATION OPTIMIZATION SYSTEM v2.1                 ║
     ║          Optimizing Customer Service Locations             ║
     ║          (C) Thorsten Weber, 2026                          ║
     ╚════════════════════════════════════════════════════════════╝
     """
     print(banner)
+
+
+def parse_constraint_selection(user_input: str, num_sets: int) -> List[int]:
+    """
+    Turn user input like '1,3' or 'all' into 0-based indices.
+    Duplicates are dropped. Raises ValueError that names the bad entry.
+    """
+    text = user_input.strip().lower()
+    if not text:
+        raise ValueError("Input is empty. Enter numbers like 1,3 or 'all'.")
+    if text == 'all':
+        return list(range(num_sets))
+    
+    indices = []
+    for entry in text.split(','):
+        entry = entry.strip()
+        if not entry.isdigit() or not 1 <= int(entry) <= num_sets:
+            raise ValueError(f"'{entry}' is not a number between 1 and {num_sets}.")
+        if int(entry) - 1 not in indices:
+            indices.append(int(entry) - 1)
+    return indices
 
 
 def select_constraint_sets():
@@ -70,25 +93,16 @@ def select_constraint_sets():
         print()
     
     while True:
-        user_input = input("Enter constraint set numbers to run (comma-separated, or 'all'): ").strip().lower()
-        
-        if user_input == 'all':
-            return config.CONSTRAINT_SETS
-        
+        user_input = input("Enter constraint set numbers to run (comma-separated, or 'all'): ")
         try:
-            # Parse user input
-            selections = [int(x.strip()) for x in user_input.split(',')]
-            
-            # Validate selections
-            if all(1 <= s <= len(config.CONSTRAINT_SETS) for s in selections):
-                selected = [config.CONSTRAINT_SETS[s-1] for s in selections]
-                print(f"\n✓ Selected {len(selected)} constraint set(s): {[cs['name'] for cs in selected]}\n")
-                return selected
-            else:
-                print(f"Error: Please enter numbers between 1 and {len(config.CONSTRAINT_SETS)}")
+            indices = parse_constraint_selection(user_input, len(config.CONSTRAINT_SETS))
+        except ValueError as e:
+            print(f"Error: {e}")
+            continue
         
-        except (ValueError, IndexError):
-            print("Error: Invalid input. Please enter numbers separated by commas or 'all'")
+        selected = [config.CONSTRAINT_SETS[i] for i in indices]
+        print(f"\n✓ Selected {len(selected)} constraint set(s): {[cs['name'] for cs in selected]}\n")
+        return selected
 
 
 def main():
@@ -109,6 +123,7 @@ def main():
         # ============================================================
         logger.info("[STAGE 1/6] PRE-FLIGHT VALIDATION")
         validator.check_input_files()
+        validator.check_config()
         
         # ============================================================
         # STAGE 2: DATA LOADING & PREPARATION
@@ -120,7 +135,8 @@ def main():
         df_cities = data_loader.add_coordinates(df_cities, 'plz')
         
         # Load or generate customer data
-        df_customers = customer_generator.load_or_generate_customers(df_cities, force_regenerate=True) # generate new data if True
+        df_customers = customer_generator.load_or_generate_customers(
+            df_cities, force_regenerate=config.CUSTOMER_GENERATION['force_regenerate'])
         df_customers = data_loader.add_coordinates(df_customers, 'plz5')
         df_customers.to_csv(config.PATHS['customers'], index=False, encoding='utf-8')
         # ============================================================
@@ -152,13 +168,13 @@ def main():
             )
             
             # Run optimization
-            problem, is_opened, is_served = optimizer.run_optimization(
+            problem, is_opened, _ = optimizer.run_optimization(
                 df_customers, df_cities, coverage, location_stats, constraint_set
             )
             
-            # Eliminate duplicate counts (assign customers to closest opened location)
+            # Assign every customer in reach to the closest opened location (no double counts)
             location_stats = optimizer.resolve_customer_overlap(
-                df_customers, df_cities, coverage, location_stats, is_opened, is_served
+                df_customers, df_cities, location_stats, is_opened, constraint_set
             )
             
             # Export Results Immediately
@@ -167,9 +183,7 @@ def main():
                 df_cities,
                 is_opened,
                 location_stats,
-                constraint_set['name'],
-                coverage,
-                is_served
+                constraint_set['name']
             )
 
             # Create Visualization Immediately
@@ -178,7 +192,6 @@ def main():
                 df_cities,
                 df_customers,
                 is_opened,
-                is_served,
                 location_stats,
                 constraint_set
             )
