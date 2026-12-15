@@ -38,7 +38,7 @@ The system answers this automatically, including:
 
 The project runs on:
 
-* Python 3.8+
+* Python 3.10+ (CI tests 3.10 and 3.13)
 * PuLP (Linear Optimization)
 * Pandas, NumPy
 * Scikit-learn (distance calc)
@@ -97,6 +97,13 @@ CONSTRAINT_SETS = [
 
 Change values and add new constraint sets to run different business scenarios.
 
+Two more settings matter for day-to-day use:
+
+* `CUSTOMER_GENERATION['force_regenerate']`: `True` makes new customers every run, `False` reuses `results/customers.csv`.
+* `MAP['tiles']`: the base map. The default, OpenStreetMap, needs no key. The grey `CartoDB Positron` now needs an API key from Carto.
+
+The app checks all settings at startup and stops with a clear message if a value is out of range.
+
 ## Optimization logic
 
 Each run follows these steps:
@@ -105,7 +112,8 @@ Each run follows these steps:
 2. Compute the distance matrix (customer -> city).
 3. Build a binary LP model (minimize costs subject to constraints).
 4. Solve it with PuLP.
-5. Visualize and export the results.
+5. Assign every customer within reach of an opened store to the closest one, so each customer counts once.
+6. Visualize and export the results. The CSV, the map popups and the map legend report the same totals.
 
 ## Architecture
 
@@ -124,7 +132,7 @@ project_root/
 │   └── visualizer.py          # Interactive maps
 ├── sources/                   # Input data
 ├── results/                   # Outputs
-├── tests/                     # Test suite (pytest)
+├── tests/                     # Test suite (pytest, runs on every pull request)
 └── optimization_process.log
 ```
 
@@ -147,7 +155,7 @@ The system runs 9+ automated checks during runtime:
 
 |  |  |
 | :-- | :-- |
-| * File existence<br>* Schema validation<br>* Constraint logic<br>* Geocoding quality<br>* Coverage feasibility<br>* Optimization status<br>* Duplicate PLZ handling<br>* Critical errors stop execution.<br>* Warnings are logged and reported.| <img src="collaterals/logging.png" width="300" alt="Console log of a run: validation of the input files, then loading of the city data">
+| * Config value ranges<br>* File existence<br>* Schema validation<br>* Constraint logic<br>* Geocoding quality<br>* Coverage feasibility<br>* Optimization status<br>* Duplicate PLZ handling<br>* Critical errors stop execution.<br>* Warnings are logged and reported.| <img src="collaterals/logging.png" width="300" alt="Console log of a run: validation of the input files, then loading of the city data">
 
 ## Engineering highlights
 
@@ -165,6 +173,6 @@ For improvements or bug reports, contact me.
 
 ---
 
-**Version**: 2.0  
-**Last Updated**: January 2026  
-**Python**: 3.8+
+**Version**: 2.1  
+**Last Updated**: December 2026  
+**Python**: 3.10+

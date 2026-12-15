@@ -23,10 +23,10 @@ scikit-learn>=1.0.0
 openpyxl>=3.0.0
 
 # Testing framework
-pytest==7.4.0
+pytest>=7.4
 
-# Code coverage reporting (for HTML reports)
-coverage==7.3.0
+# Code coverage reports (python -m pytest --cov=modules)
+pytest-cov>=4.1
 
 # Optional: For better performance
 # numba>=0.54.0

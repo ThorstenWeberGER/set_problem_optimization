@@ -4,293 +4,264 @@ OPTIMIZATION ENGINE MODULE
 Solves the optimal location-allocation problem to maximize customer coverage at minimum cost.
 
 Key Capabilities:
-* Spatial Auditing: Computes Haversine distance matrices and geocodes PLZ data.
+* Spatial Auditing: Computes Haversine distance matrices between customers and candidates.
 * Weighted Decay: Models service quality drop-off using distance-based linear decay.
 * Linear Programming: Employs PuLP to minimize costs while hitting 'Service Level' targets.
 * Multi-Scenario Testing: Supports iterative runs across various constraint sets (e.g., Aggressive vs. Conservative).
-* Result Synthesis: Exports geocoded CSV results and interactive HTML map dashboards.
+* Result Synthesis: Assigns each customer to one opened location and exports the result as CSV.
 
-The engine ensures logival site selection based on hard criteria.
+The engine ensures logical site selection based on hard criteria.
 """
 
 import logging
-import pandas as pd
+from typing import Dict, List, Tuple
+
 import numpy as np
+import pandas as pd
 import pulp
 from sklearn.metrics.pairwise import haversine_distances
-from typing import Dict, Tuple
+
 import config
 from modules import validator
 
 logger = logging.getLogger(__name__)
 
 
-def calculate_coverage(df_demand: pd.DataFrame, df_candidates: pd.DataFrame, 
+def distance_matrix_km(df_from: pd.DataFrame, df_to: pd.DataFrame) -> np.ndarray:
+    """Great-circle distances in km. Shape: (rows of df_from, rows of df_to)."""
+    return haversine_distances(
+        df_from[['lat_rad', 'lon_rad']].to_numpy(),
+        df_to[['lat_rad', 'lon_rad']].to_numpy()
+    ) * config.OPTIMIZATION['earth_radius_km']
+
+
+def decay_weight(dist_km, max_distance_km: float, decay_start_km: float,
+                 min_weight: float = None) -> np.ndarray:
+    """
+    Service weight of a customer at a given distance from a location.
+
+    1.0 up to decay_start_km, then falling linearly to min_weight at
+    max_distance_km, and 0.0 beyond max_distance_km (out of reach).
+    """
+    if min_weight is None:
+        min_weight = config.OPTIMIZATION['min_weight_at_max']
+    dist_km = np.asarray(dist_km, dtype=float)
+    dist_ratio = (dist_km - decay_start_km) / (max_distance_km - decay_start_km)
+    weight = 1.0 - dist_ratio * (1.0 - min_weight)
+    weight = np.where(dist_km <= decay_start_km, 1.0, weight)
+    return np.where(dist_km <= max_distance_km, weight, 0.0)
+
+
+def calculate_coverage(df_demand: pd.DataFrame, df_candidates: pd.DataFrame,
                        constraint_set: Dict) -> Tuple[Dict, Dict]:
     """
     Calculate which customers can be reached by each candidate location.
-    
+
     Args:
-        df_demand: Customer demand data
+        df_demand: Customer demand data (one row per PLZ, with customer_count)
         df_candidates: Candidate city locations
         constraint_set: Constraint parameters (max_distance, decay_start, etc.)
-        
+
     Returns:
-        Tuple of (customer_to_locations_map, location_statistics)
+        Tuple of (customer_to_locations_map, location_statistics).
+        Keys are the index labels of df_demand and df_candidates.
     """
     logger.info("Calculating coverage matrix and location statistics...")
-    
-    # Compute distance matrix between all customers and candidates
+
     max_distance = constraint_set['max_distance_km']
-    coords_demand = df_demand[['lat_rad', 'lon_rad']].to_numpy()
-    coords_candidates = df_candidates[['lat_rad', 'lon_rad']].to_numpy()
-    
-    dist_matrix = haversine_distances(coords_demand, coords_candidates) * config.OPTIMIZATION['earth_radius_km']
+    dist = distance_matrix_km(df_demand, df_candidates)
     logger.info(f"  Distance matrix: {len(df_demand)} PLZ areas /w customers × {len(df_candidates)} candidates cities")
-    
-    # For each candidate city, identify reachable customers and calculate statistics
+
+    # Every (customer row, candidate column) pair within reach
+    cust_pos, cand_pos = np.nonzero(dist <= max_distance)
+    weights = decay_weight(dist[cust_pos, cand_pos], max_distance, constraint_set['decay_start_km'])
+    counts = df_demand['customer_count'].to_numpy(dtype=float)[cust_pos]
+
+    # Sum reachable customers per candidate (plain and distance-weighted)
+    n_candidates = len(df_candidates)
+    customers_total = np.bincount(cand_pos, weights=counts, minlength=n_candidates)
+    customers_weighted = np.bincount(cand_pos, weights=counts * weights, minlength=n_candidates)
+
+    population = df_candidates['population_total'].to_numpy(dtype=float)
+    pop_factor = population / population.max()
+
     location_stats = {}
-    coverage = {}
-    max_pop = df_candidates['population_total'].max()
-    
-    for s_idx in range(len(df_candidates)):
-        c_sum_total = 0
-        w_sum_weighted = 0
-        reachable_indices = []
-        
-        for k_idx in range(len(df_demand)):
-            d = dist_matrix[k_idx, s_idx]
-            
-            if d <= max_distance:
-                reachable_indices.append(k_idx)
-                count = df_demand.iloc[k_idx]['customer_count']
-                
-                # Calculate distance-based weight with decay
-                if d <= constraint_set['decay_start_km']:
-                    weight = 1.0
-                else:
-                    dist_ratio = (d - constraint_set['decay_start_km']) / \
-                                (max_distance - constraint_set['decay_start_km'])
-                    weight = 1.0 - dist_ratio * (1.0 - config.OPTIMIZATION['min_weight_at_max'])
-                
-                c_sum_total += count
-                w_sum_weighted += count * weight
-        
-        loc_id = df_candidates.index[s_idx]
-        coverage[loc_id] = reachable_indices # locations - to - customers dict
+    for pos, loc_id in enumerate(df_candidates.index):
         location_stats[loc_id] = {
-            'city_name': df_candidates.iloc[s_idx]['city_name'],
-            'plz': df_candidates.iloc[s_idx]['plz'],
-            'customers_total': float(c_sum_total),
-            'customers_weighted': float(w_sum_weighted),
-            'pop_factor': df_candidates.iloc[s_idx]['population_total'] / max_pop,
-            'covered_customers_idx': reachable_indices
+            'city_name': df_candidates['city_name'].iloc[pos],
+            'plz': df_candidates['plz'].iloc[pos],
+            'customers_total': float(customers_total[pos]),
+            'customers_weighted': float(customers_weighted[pos]),
+            'pop_factor': float(pop_factor[pos]),
         }
-    
-    # Add customer factor with min 0-1 max range representing city importance based on customers
-    all_weighted = [s['customers_weighted'] for s in location_stats.values()]
-    mx, mn = (max(all_weighted), min(all_weighted)) if all_weighted else (1, 0)
-    
-    for loc_id in location_stats:
+
+    # Customer factor (0 to 1): how many weighted customers a location reaches,
+    # relative to the best and worst candidate
+    mx, mn = customers_weighted.max(), customers_weighted.min()
+    for pos, loc_id in enumerate(df_candidates.index):
         location_stats[loc_id]['customer_factor'] = \
-            (location_stats[loc_id]['customers_weighted'] - mn) / (mx - mn) if mx > mn else 1.0
-    
-    # Generate customer-to-locations mapping
+            float((customers_weighted[pos] - mn) / (mx - mn)) if mx > mn else 1.0
+
+    # Customer-to-locations mapping. np.nonzero returns pairs sorted by customer row.
+    cand_labels = df_candidates.index.to_numpy()
+    per_customer = np.split(cand_pos, np.searchsorted(cust_pos, np.arange(1, len(df_demand))))
     cust_to_loc = {
-        k_idx: [loc_id for loc_id, ids in coverage.items() if k_idx in ids]
-        for k_idx in range(len(df_demand))
+        cust_id: cand_labels[positions].tolist()
+        for cust_id, positions in zip(df_demand.index, per_customer)
     }
-    
+
     logger.info(f"  ✓ Coverage calculation complete")
-    
+
     # Validate coverage feasibility
-    validator.check_coverage_feasibility(cust_to_loc, df_demand, constraint_set)  
-    
+    validator.check_coverage_feasibility(cust_to_loc, df_demand, constraint_set)
+
     return cust_to_loc, location_stats
 
 
 def run_optimization(df_demand: pd.DataFrame, df_candidates: pd.DataFrame,
-                     coverage: Dict, location_stats: Dict, 
-                     constraint_set: Dict) -> Tuple:
+                     coverage: Dict, location_stats: Dict,
+                     constraint_set: Dict) -> Tuple[pulp.LpProblem, Dict, Dict]:
     """
     Solve the location optimization problem using linear programming.
-    
+
     Args:
         df_demand: Customer demand data
         df_candidates: Candidate locations
         coverage: Customer-to-locations mapping
         location_stats: Statistics for each location
         constraint_set: Constraint parameters
-        
+
     Returns:
         Tuple of (problem, is_opened, is_served) - PuLP problem and decision variables
     """
     logger.info(f"Starting PuLP optimization for '{constraint_set['name']}'...")
-    
+
     # Create optimization problem (Minimization)
     problem = pulp.LpProblem("Location_Optimization", pulp.LpMinimize)
-    
+
     # Decision variables (binary: 0 or 1)
     is_opened = pulp.LpVariable.dicts("loc", df_candidates.index, cat=pulp.LpBinary)
     is_served = pulp.LpVariable.dicts("cust", df_demand.index, cat=pulp.LpBinary)
-    
+
     # Objective function: Minimize cost with bonuses for attractive locations
     logger.info("  Building objective function...")
     costs = []
     for i in df_candidates.index:
         base_cost = constraint_set['cost_top_city'] if df_candidates.at[i, 'is_top_200'] \
                     else constraint_set['cost_standard']
-        
+
         bonus = (location_stats[i]['customer_factor'] * config.OPTIMIZATION['customer_bonus']) + \
                 (location_stats[i]['pop_factor'] * config.OPTIMIZATION['prestige_bonus'])
-        
+
         costs.append(is_opened[i] * (base_cost - bonus))
-    
+
     problem += pulp.lpSum(costs)
-    
+
     # Constraint 1: Each customer can only be served if at least one location covers them
     logger.info("  Adding coverage constraints...")
     for k in df_demand.index:
         problem += pulp.lpSum(is_opened[s] for s in coverage.get(k, [])) >= is_served[k]
-    
+
     # Constraint 2: Service level requirement (e.g., 90% of customers must be covered)
     logger.info("  Adding service level constraint...")
     min_required = df_demand['customer_count'].sum() * config.OPTIMIZATION['service_level']
     problem += pulp.lpSum(
-        is_served[i] * df_demand.at[i, 'customer_count'] 
+        is_served[i] * df_demand.at[i, 'customer_count']
         for i in df_demand.index
     ) >= min_required
-    
+
     # Solve the problem
     logger.info("  Solving optimization problem...")
     problem.solve(pulp.PULP_CBC_CMD(msg=True))
-    
+
     logger.info(f"  ✓ Optimization complete: Status = {pulp.LpStatus[problem.status]}")
-    
-    # Generate a dataframe based on result aggregating the results (analog to export function but NOW)
-    # These file will be handed into check_optimization_result as well and has to have the same values as what will be calculated there
-    # this dataframe will then be handed into the export (not something again newly generated)
-    
+
     # Validate results
     validator.check_optimization_result(problem, is_opened, is_served, df_demand, constraint_set)
-    
+
     return problem, is_opened, is_served
 
 
+def opened_location_ids(is_opened: Dict) -> List:
+    """Ids of the locations the solver opened, in the order of is_opened."""
+    threshold = config.OPTIMIZATION['binary_threshold']
+    return [idx for idx, var in is_opened.items() if (var.value() or 0) > threshold]
+
+
 def resolve_customer_overlap(df_demand: pd.DataFrame, df_candidates: pd.DataFrame,
-                             coverage: Dict, location_stats: Dict,
-                             is_opened: Dict, is_served: Dict) -> Dict:
+                             location_stats: Dict, is_opened: Dict,
+                             constraint_set: Dict) -> Dict:
     """
-    Post-optimization step: Assigns each served customer to exactly one opened location
-    (the closest one) to eliminate double counting in reporting.
-    
+    Post-optimization step: assigns every customer within reach of an opened
+    location to exactly one of them (the closest) to eliminate double counting.
+
+    The solver's 'is_served' flag is not used here: it costs nothing, so the solver
+    may leave it at 0 for a customer an opened location reaches anyway. A store
+    serves everyone within reach.
+
     Updates location_stats in-place:
-    - 'customers_total' becomes the unique assigned count.
-    - 'customers_reachable' preserves the original potential count.
+    - 'customers_reachable' keeps the potential count from calculate_coverage.
+    - 'customers_total' becomes the number of customers assigned to the location.
+    - 'customers_weighted' becomes the distance-weighted count of those customers.
+    Closed locations get 0 for both.
     """
     logger.info("Resolving customer overlaps (assigning to closest location)...")
-    
-    # Initialize counters for unique assignment
-    unique_counts = {idx: 0 for idx in df_candidates.index}
-    
-    # Cache coordinates for faster distance calculation
-    cust_coords = df_demand[['lat_rad', 'lon_rad']].to_numpy()
-    cand_coords = df_candidates[['lat_rad', 'lon_rad']].to_numpy()
-    
-    # Pre-filter opened locations
-    opened_loc_indices = {idx for idx in df_candidates.index if is_opened[idx].value() > 0.5}
-    
-    for cust_idx in df_demand.index:
-        # Skip if customer is not served
-        if is_served[cust_idx].value() <= 0.5:
-            continue
-            
-        # Get potential locations that are actually OPENED
-        potential_locs = coverage.get(cust_idx, [])
-        candidate_locs = [loc for loc in potential_locs if loc in opened_loc_indices]
-        
-        if not candidate_locs:
-            continue
-            
-        best_loc = candidate_locs[0]
-        
-        # If covered by multiple opened locations, find the closest one
-        if len(candidate_locs) > 1:
-            c_lat, c_lon = cust_coords[cust_idx]
-            min_dist = float('inf')
-            
-            for loc_idx in candidate_locs:
-                l_lat, l_lon = cand_coords[loc_idx]
-                
-                # Haversine approximation for speed
-                dlat = l_lat - c_lat
-                dlon = l_lon - c_lon
-                a = np.sin(dlat/2.0)**2 + np.cos(c_lat) * np.cos(l_lat) * np.sin(dlon/2.0)**2
-                dist = 2 * np.arcsin(np.sqrt(a))
-                
-                if dist < min_dist:
-                    min_dist = dist
-                    best_loc = loc_idx
-        
-        # Assign customer count to the best location
-        unique_counts[best_loc] += df_demand.at[cust_idx, 'customer_count']
 
-    # Update location_stats with unique counts
-    for loc_idx in location_stats:
-        # Backup original potential reach
-        location_stats[loc_idx]['customers_reachable'] = location_stats[loc_idx]['customers_total']
-        
-        if loc_idx in opened_loc_indices:
-            # Update total to unique count
-            location_stats[loc_idx]['customers_total'] = unique_counts[loc_idx]
-            
-            # Scale weighted score proportionally the quick & dirty solution
-            original_total = location_stats[loc_idx]['customers_reachable']
-            if original_total > 0:
-                ratio = unique_counts[loc_idx] / original_total
-                location_stats[loc_idx]['customers_weighted'] *= ratio
-        else:
-            # Closed locations serve 0 customers
-            location_stats[loc_idx]['customers_total'] = 0
-            location_stats[loc_idx]['customers_weighted'] = 0
-            
-    # Log the total deduplicated customer count from the updated stats
-    total_unique_customers = sum(stats['customers_total'] for stats in location_stats.values())
+    for stats in location_stats.values():
+        stats['customers_reachable'] = stats['customers_total']
+        stats['customers_total'] = 0.0
+        stats['customers_weighted'] = 0.0
+
+    opened = opened_location_ids(is_opened)
+    if not opened:
+        logger.warning("  ⚠ No opened locations: no customers assigned")
+        return location_stats
+
+    # Distances from every customer to every opened location
+    dist = distance_matrix_km(df_demand, df_candidates.loc[opened])
+    in_reach = dist <= constraint_set['max_distance_km']
+    assigned = in_reach.any(axis=1)
+    closest = np.where(in_reach, dist, np.inf).argmin(axis=1)
+
+    counts = df_demand['customer_count'].to_numpy(dtype=float)
+    weights = decay_weight(dist[np.arange(len(dist)), closest],
+                           constraint_set['max_distance_km'], constraint_set['decay_start_km'])
+
+    for pos, loc_id in enumerate(opened):
+        mine = assigned & (closest == pos)
+        location_stats[loc_id]['customers_total'] = float(counts[mine].sum())
+        location_stats[loc_id]['customers_weighted'] = float((counts[mine] * weights[mine]).sum())
+
+    total_unique_customers = counts[assigned].sum()
     logger.info(f"  Total uniquely assigned customers after deduplication: {total_unique_customers:,.0f}")
-            
     logger.info("  ✓ Customer overlaps resolved")
-    
-    
-    
+
     return location_stats
 
 
-def export_results(df_candidates: pd.DataFrame, is_opened: Dict, 
-                   location_stats: Dict, constraint_name: str,
-                   coverage: Dict = None, is_served: Dict = None) -> pd.DataFrame:
+EXPORT_COLUMNS = ['city_name', 'plz', 'lat', 'lon', 'city_type',
+                  'customers_covered_weighted', 'customers_covered_total']
+
+
+def export_results(df_candidates: pd.DataFrame, is_opened: Dict,
+                   location_stats: Dict, constraint_name: str) -> pd.DataFrame:
     """
     Export optimization results to CSV file.
-    
+
     Args:
         df_candidates: Candidate locations
         is_opened: Decision variables for opened locations
-        location_stats: Statistics for each location
+        location_stats: Statistics for each location (after resolve_customer_overlap)
         constraint_name: Name of constraint set used
-        coverage: Customer-to-locations mapping (optional)
-        is_served: Decision variables for served customers (optional)
-        
+
     Returns:
-        DataFrame with results
+        DataFrame with one row per opened location
     """
     results_path = config.PATHS['optimized_locations'].format(constraint_name)
     logger.info(f"Exporting results to: {results_path}")
-    
-    # Identify opened locations
-    opened_indices = [idx for idx in df_candidates.index if is_opened[idx].value() > 0.5]
-    
-    # Build export data
+
     export_data = []
-    for idx in opened_indices:
+    for idx in opened_location_ids(is_opened):
         row = df_candidates.loc[idx]
         export_data.append({
             'city_name': row['city_name'],
@@ -299,14 +270,13 @@ def export_results(df_candidates: pd.DataFrame, is_opened: Dict,
             'lon': row['lon'],
             'city_type': 'Top 200' if row['is_top_200'] else 'Standard',
             'customers_covered_weighted': round(location_stats[idx]['customers_weighted'], 2),
-            'customers_covered_total': int(location_stats[idx]['customers_total'])
+            'customers_covered_total': int(round(location_stats[idx]['customers_total']))
         })
-    
-    # Create and save DataFrame
-    df_results = pd.DataFrame(export_data)
+
+    df_results = pd.DataFrame(export_data, columns=EXPORT_COLUMNS)
     df_results = df_results.sort_values(by='customers_covered_total', ascending=False)
     df_results.to_csv(results_path, index=False, encoding='utf-8')
-    
+
     logger.info(f"  ✓ Exported {len(df_results)} opened locations")
-    
+
     return df_results

@@ -11,6 +11,7 @@ import numpy as np
 import pgeocode
 import config
 from modules import validator
+from modules.data_loader import normalize_plz
 
 logger = logging.getLogger(__name__)
 
@@ -38,22 +39,9 @@ def load_or_generate_customers(df_cities: pd.DataFrame, force_regenerate: bool =
         try:
             df_customers = pd.read_csv(customer_path, dtype={'plz5': str})
             logger.info(f"  ✓ Loaded {len(df_customers)} rows")
+            validator.check_file_structure(df_customers, ['plz5', 'customer_count'], "Customer data")
             logger.info(f"  ✓ Total customers: {df_customers['customer_count'].sum():,}")
-            
-            # Validate structure
-            required_cols = ['plz5', 'customer_count']
-            validator.check_file_structure(df_customers, required_cols, "Customer data")
-            
-            # Handle duplicate PLZ codes (Validation #10)
-            df_customers = _handle_duplicate_plz(df_customers)
-            
-            # Validate uniqueness (Validation #11)
-            validator.check_customer_uniqueness(df_customers)
-            
-            # Run quality checks
-            validator.check_customer_distribution(df_customers)
-            
-            return df_customers
+            return _validate_customers(df_customers)
             
         except Exception as e:
             logger.warning(f"Failed to load existing customer data: {e}")
@@ -61,21 +49,20 @@ def load_or_generate_customers(df_cities: pd.DataFrame, force_regenerate: bool =
     
     # Generate new customer data
     logger.info("Generating new synthetic customer data...")
-    df_customers = generate_customer_data(df_cities)
-    
-    # Handle duplicate PLZ codes (Validation #10)
-    df_customers = _handle_duplicate_plz(df_customers)
-    
-    # Validate uniqueness (Validation #11)
-    validator.check_customer_uniqueness(df_customers)
+    df_customers = _validate_customers(generate_customer_data(df_cities))
     
     # Save for future use
     df_customers.to_csv(customer_path, index=False, encoding='utf-8')
     logger.info(f"  ✓ Customer data saved to: {customer_path}")
     
-    # Run quality checks
+    return df_customers
+
+
+def _validate_customers(df_customers: pd.DataFrame) -> pd.DataFrame:
+    """Merge duplicate PLZ (Validation #10), then check uniqueness (#11) and distribution (#8)."""
+    df_customers = _handle_duplicate_plz(df_customers)
+    validator.check_customer_uniqueness(df_customers)
     validator.check_customer_distribution(df_customers)
-    
     return df_customers
 
 
@@ -91,12 +78,13 @@ def generate_customer_data(df_cities: pd.DataFrame) -> pd.DataFrame:
     """
     logger.info("Starting customer generation with validated ZIP codes...")
     
-    # Get valid German postal codes
-    valid_plzs = _get_valid_german_plzs()
-    valid_plz_set = set(valid_plzs)
+    # Get valid German postal codes (sorted, so a fixed random seed gives the same result)
+    valid_plzs = sorted(_get_valid_german_plzs())
+    valid_numbers = _to_plz_numbers(valid_plzs)
     
-    total_customers = config.CUSTOMER_GENERATION['total_customers']
-    distribution = config.CUSTOMER_GENERATION['distribution']
+    settings = config.CUSTOMER_GENERATION
+    total_customers = settings['total_customers']
+    distribution = settings['distribution']
     
     customer_list = []
     
@@ -105,37 +93,31 @@ def generate_customer_data(df_cities: pd.DataFrame) -> pd.DataFrame:
     top10 = df_cities.head(10)
     top11_200 = df_cities.iloc[10:200]
     
-    # A. Segment: Top 10 Metropolises (40%)
+    # A. Segment: Top 10 Metropolises (40%), larger PLZ radius
     logger.info(f"  Generating customers for top 10 cities ({distribution['top10']:.0%})...")
     quota_top10 = int(total_customers * distribution['top10'])
     total_pop_top10 = top10['population_total'].sum()
     
     for row in top10.itertuples():
-        city_customers = int((row.population_total / total_pop_top10) * quota_top10) # Target customer share for this city based on population 
-        for _ in range(city_customers): # Assign every customer to a plz in an around this city
-            # Larger radius for metropolises
-            plz = _get_real_nearby_plz(row.plz, 80, valid_plz_set) # check that plz is real
-            customer_list.append([plz, row.city_name])
+        # Target customer share for this city based on population
+        city_customers = int((row.population_total / total_pop_top10) * quota_top10)
+        plzs = _pick_nearby_plzs(row.plz, settings['plz_radius_top10'], valid_numbers, city_customers)
+        customer_list.extend((plz, row.city_name) for plz in plzs)
     
-    # B. Segment: Cities 11-200 (56%)
+    # B. Segment: Cities 11-200 (56%), smaller PLZ radius
     logger.info(f"  Generating customers for cities 11-200 ({distribution['top200']:.0%})...")
     quota_rest = int(total_customers * distribution['top200'])
     total_pop_rest = top11_200['population_total'].sum()
     
     for row in top11_200.itertuples():
         city_customers = int((row.population_total / total_pop_rest) * quota_rest)
-        for _ in range(city_customers):
-            # Smaller radius for standard cities
-            plz = _get_real_nearby_plz(row.plz, 20, valid_plz_set)
-            customer_list.append([plz, row.city_name])
+        plzs = _pick_nearby_plzs(row.plz, settings['plz_radius_top200'], valid_numbers, city_customers)
+        customer_list.extend((plz, row.city_name) for plz in plzs)
     
-    # C. Segment: Rural Areas (4%)
+    # C. Segment: Rural Areas (4%), anywhere in Germany
     quota_rural = total_customers - len(customer_list)
     logger.info(f"  Generating customers for rural areas ({distribution['rural']:.0%})...")
-    
-    for _ in range(quota_rural):
-        random_valid_plz = np.random.choice(valid_plzs)
-        customer_list.append([random_valid_plz, "Rural Area"])
+    customer_list.extend((plz, "Rural Area") for plz in np.random.choice(valid_plzs, size=quota_rural))
     
     # Aggregate: Count customers per PLZ and city
     df = pd.DataFrame(customer_list, columns=['plz5', 'city_name'])
@@ -171,46 +153,44 @@ def _get_valid_german_plzs() -> list:
                  props = geom.get('properties', {})
                  plz = props.get('plz') or props.get('postal_code') or props.get('plz5')
                  if plz:
-                     map_plzs.add(str(plz).zfill(5))
+                     map_plzs.add(normalize_plz(plz))
         
         valid_plzs = list(geo_plzs.intersection(map_plzs))
         logger.info(f"  Database loaded: {len(geo_plzs)} Geo-PLZs -> Filtered to {len(valid_plzs)} Map-Compatible PLZs")
         return valid_plzs
         
-    except Exception as e:
+    except (OSError, ValueError) as e:
         logger.warning(f"  ⚠ Could not filter PLZs against map file: {e}")
         return list(geo_plzs)
 
 
-def _get_real_nearby_plz(base_plz: str, radius_variance: int, valid_plz_set: set) -> str:
+def _to_plz_numbers(plzs) -> np.ndarray:
+    """Sorted, unique PLZ as integers, for range lookups."""
+    return np.unique(np.array([int(p) for p in plzs], dtype=int))
+
+
+def _pick_nearby_plzs(base_plz: str, radius: int, valid_numbers: np.ndarray, size: int) -> list:
     """
-    Find an existing ZIP code near the base ZIP code.
+    Pick `size` real PLZ near a city's PLZ.
+
+    Draws evenly from the valid PLZ within +/- radius PLZ numbers of base_plz.
+    If there is none (for example Hamburg's 20038 has no map shape), every
+    customer goes to the numerically closest valid PLZ, so they stay near the city.
     
     Args:
-        base_plz: Base postal code
-        radius_variance: Search radius (in numeric PLZ units)
-        valid_plz_set: Set of valid postal codes
+        base_plz: The city's postal code
+        radius: Search radius (in numeric PLZ units)
+        valid_numbers: Output of _to_plz_numbers()
+        size: Number of customers to place
         
     Returns:
-        Valid nearby postal code
+        List of 5-digit PLZ strings
     """
-    try:
-        base_val = int(base_plz)
-        # Search within numerical range for a ZIP that exists
-        for _ in range(20):  # Max 20 attempts
-            offset = np.random.randint(-radius_variance, radius_variance + 1)
-            test_plz = str(base_val + offset).zfill(5)
-            if test_plz in valid_plz_set:
-                return test_plz
-        # Fallback if no nearby valid ZIP found
-        formatted_base = str(base_plz).zfill(5)
-        if formatted_base in valid_plz_set:
-            return formatted_base
-        
-        # Last resort: return any valid PLZ to ensure map compatibility
-        return np.random.choice(list(valid_plz_set))
-    except:
-        return np.random.choice(list(valid_plz_set))
+    base = int(base_plz)
+    in_range = valid_numbers[(valid_numbers >= base - radius) & (valid_numbers <= base + radius)]
+    if in_range.size == 0:
+        in_range = valid_numbers[[np.abs(valid_numbers - base).argmin()]]
+    return [str(plz).zfill(5) for plz in np.random.choice(in_range, size=size)]
 
 
 def _handle_duplicate_plz(df: pd.DataFrame) -> pd.DataFrame:
